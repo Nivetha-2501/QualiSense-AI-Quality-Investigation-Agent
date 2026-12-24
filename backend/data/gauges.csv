@@ -1,0 +1,5 @@
+gauge_id,gauge_name,calibration_date,next_calibration_due,status
+G101,Digital Vernier Caliper,2026-12-20,2027-06-20,OUT_OF_TOLERANCE
+G102,Digital Micrometer,2026-11-15,2027-05-15,ACTIVE
+G103,Pressure Gauge,2026-10-10,2027-04-10,ACTIVE
+G104,Digital Caliper,2026-09-10,2026-12-20,ACTIVE
