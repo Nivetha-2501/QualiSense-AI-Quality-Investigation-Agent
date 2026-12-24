@@ -25,14 +25,106 @@ const navigation = [
   { label: 'Reports', icon: FileText },
   { label: 'Activity Logs', icon: Activity },
 ]
+const API_URL = 'http://127.0.0.1:8000'
+
+async function authenticatedFetch(url, options = {}) {
+  const token = localStorage.getItem('qualisense_token')
+
+  return fetch(url, {
+    ...options,
+    headers: {
+      ...options.headers,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  })
+}
+function Login({ onLogin, error ,setError}) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function handleLogin(e) {
+    e.preventDefault()
+    setLoading(true)
+
+    try {
+ const response = await authenticatedFetch(
+  'http://127.0.0.1:8000/api/auth/login',
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      email,
+      password,
+    }),
+  }
+)
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Login failed')
+      }
+
+      onLogin(data.access_token)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <form className="login-card" onSubmit={handleLogin}>
+        <h1>QualiSense<span>.</span></h1>
+        <p>QUALITY INTELLIGENCE</p>
+        <h2>Welcome Back</h2>
+        <p>Sign in to access your dashboard.</p>
+
+        <label>Email</label>
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="Enter admin email"
+          required
+        />
+
+        <label>Password</label>
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Enter password"
+          required
+        />
+
+        {error && <p className="login-error">{error}</p>}
+
+        <button type="submit" disabled={loading}>
+          {loading ? 'Signing in...' : 'Sign In'}
+        </button>
+      </form>
+    </div>
+  )
+}
 
 function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [stats, setStats] = useState(null)
   const [apiError, setApiError] = useState('')
+  const [isLoggedIn, setIsLoggedIn] = useState(
+  Boolean(localStorage.getItem('qualisense_token'))
+)
+const [loginError, setLoginError] = useState('')
 
-  useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/dashboard/stats')
+    useEffect(() => {
+    if (!isLoggedIn) return
+
+    authenticatedFetch('http://127.0.0.1:8000/api/dashboard/stats')
       .then((response) => {
         if (!response.ok) {
           throw new Error('API request failed')
@@ -46,7 +138,28 @@ function App() {
       .catch(() => {
         setApiError('Unable to connect to backend API')
       })
-  }, [])
+  }, [isLoggedIn])
+  function handleLogin(token) {
+    localStorage.setItem('qualisense_token', token)
+    setIsLoggedIn(true)
+    setLoginError('')
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('qualisense_token')
+    setIsLoggedIn(false)
+    setActivePage('Overview')
+    setStats(null)
+  }
+  if (!isLoggedIn) {
+    return (
+      <Login
+        onLogin={handleLogin}
+        error={loginError}
+        setError={setLoginError}
+      />
+    )
+  }
 
   return (
     <div className="app-layout">
@@ -100,35 +213,18 @@ function App() {
           <ChevronDown size={15} />
         </div>
       </aside>
+<main className="main-content">
+<header className="topbar">
+  <div className="breadcrumb">
+    Quality Management <span>/</span> {activePage}
+  </div>
 
-      <main className="main-content">
-        <header className="topbar">
-          <div className="breadcrumb">
-            Quality Management <span>/</span> {activePage}
-          </div>
-
-          <div className="topbar-actions">
-            <div className="environment-tag">
-              <span /> DEMO ENVIRONMENT
-            </div>
-
-            <button className="icon-button" aria-label="Search">
-              <Search size={18} />
-            </button>
-
-            <button
-              className="icon-button notification-button"
-              aria-label="Notifications"
-            >
-              <Bell size={18} />
-              <i />
-            </button>
-
-            <div className="topbar-date">
-              <CalendarDays size={15} /> 24 Dec 2026
-            </div>
-          </div>
-        </header>
+  <div className="topbar-actions">
+    <button className="logout-button" onClick={handleLogout}>
+      Logout
+    </button>
+  </div>
+</header>
 
         {apiError && (
           <div className="module-placeholder">
@@ -474,7 +570,7 @@ const [selectedGaugeId, setSelectedGaugeId] = useState('G001')
 const [gaugeSummary, setGaugeSummary] = useState(null)
 
 useEffect(() => {
-  fetch(`http://127.0.0.1:8000/api/gauges/${selectedGaugeId}/summary`)
+  authenticatedFetch(`http://127.0.0.1:8000/api/gauges/${selectedGaugeId}/summary`)
     .then((res) => {
       if (!res.ok) throw new Error('Gauge summary not found')
       return res.json()
@@ -487,7 +583,7 @@ useEffect(() => {
 }, [selectedGaugeId])
 
 useEffect(() => {
-  fetch('http://127.0.0.1:8000/api/gauges')
+  authenticatedFetch('http://127.0.0.1:8000/api/gauges')
     .then((res) => res.json())
     .then((data) => setGauges(data))
     .catch((err) => console.error('Gauge API error:', err))
@@ -511,7 +607,7 @@ const paginatedGauges = filteredGauges.slice(
 )
 
 useEffect(() => {
-  fetch('http://127.0.0.1:8000/api/dashboard/inspection-trends')
+  authenticatedFetch('http://127.0.0.1:8000/api/dashboard/inspection-trends')
     .then((res) => res.json())
     .then((data) => {
       const formattedData = data.trends.map((item) => ({
@@ -1036,7 +1132,7 @@ function BatchImpact() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/batch-impact/G001')
+    authenticatedFetch('http://127.0.0.1:8000/api/batch-impact/G001')
       .then((response) => {
         if (!response.ok) throw new Error('Unable to load batch data')
         return response.json()
@@ -1118,7 +1214,7 @@ function Incidents() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/incidents')
+    authenticatedFetch('http://127.0.0.1:8000/api/incidents')
       .then((res) => {
         if (!res.ok) throw new Error('Unable to load incidents')
         return res.json()
@@ -1180,7 +1276,7 @@ function ActivityLogs() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/agent/logs')
+    authenticatedFetch('http://127.0.0.1:8000/api/agent/logs')
       .then((res) => {
         if (!res.ok) throw new Error('Unable to load activity logs')
         return res.json()

@@ -1,4 +1,8 @@
-
+from dotenv import load_dotenv
+import os
+import jwt
+from datetime import datetime, timedelta, timezone
+from pwdlib import PasswordHash
 import sqlite3
 from pathlib import Path
 from tools.report_generator import generate_investigation_report
@@ -7,12 +11,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from fastapi.responses import FileResponse
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from tools.agent_graph import run_agent
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "quality.db"
+load_dotenv(BASE_DIR / ".env")
 
 app = FastAPI(
     title="Quality Incident Investigation Agent",
@@ -27,12 +33,96 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+@app.middleware("http")
+async def verify_jwt_token(request: Request, call_next):
 
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    public_paths = [
+        "/",
+        "/api/health",
+        "/api/auth/login",
+        "/docs",
+        "/openapi.json",
+        "/redoc",
+    ]
+
+    if request.url.path in public_paths:
+        return await call_next(request)
+
+    if request.url.path.startswith("/api/"):
+        authorization = request.headers.get("Authorization", "")
+
+        if not authorization.startswith("Bearer "):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required"}
+            )
+
+        token = authorization.split(" ", 1)[1]
+
+        try:
+            jwt.decode(
+                token,
+                JWT_SECRET,
+                algorithms=["HS256"]
+            )
+        except jwt.InvalidTokenError:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid or expired token"}
+            )
+
+    return await call_next(request)
 
 class ChatRequest(BaseModel):
     message: str
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+password_hasher = PasswordHash.recommended()
 
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+JWT_SECRET = os.getenv("JWT_SECRET")
+ADMIN_PASSWORD_HASH = (
+    password_hasher.hash(ADMIN_PASSWORD)
+    if ADMIN_PASSWORD else None
+)
+@app.post("/api/auth/login")
+def login(request: LoginRequest):
+    if not ADMIN_EMAIL or not ADMIN_PASSWORD_HASH or not JWT_SECRET:
+        raise HTTPException(
+            status_code=500,
+            detail="Authentication configuration missing"
+        )
 
+    if (
+        request.email != ADMIN_EMAIL
+        or not password_hasher.verify(
+            request.password,
+            ADMIN_PASSWORD_HASH
+        )
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password"
+        )
+
+    token = jwt.encode(
+        {
+            "sub": ADMIN_EMAIL,
+            "exp": datetime.now(timezone.utc) + timedelta(hours=8)
+        },
+        JWT_SECRET,
+        algorithm="HS256"
+    )
+
+    return {
+        "access_token": token,
+        "token_type": "bearer"
+    }
 def get_db_connection():
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
